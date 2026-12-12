@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Lantern Labyrinth — a maze escape in the sunken archive</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #06141a;
+    color: #eef6f2;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: none;
+  }
+
+  /* ---------- HUD ---------- */
+  #hud {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    padding: 8px 10px 6px;
+    background: linear-gradient(180deg, #0d2733, #081c26);
+    border-bottom: 2px solid rgba(127, 227, 195, 0.25);
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-right: 6px;
+    min-width: 148px;
+  }
+  .brand .name { font-size: 19px; font-weight: 900; letter-spacing: 0.4px; color: #ffe9a8; line-height: 1.05; }
+  .brand .sub { font-size: 11px; color: #9fc6bb; letter-spacing: 1.6px; text-transform: uppercase; }
+  .chip {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    border-radius: 10px;
+    padding: 4px 12px 5px;
+    min-width: 76px;
+    text-align: center;
+  }
+  .chip .label { font-size: 10px; font-weight: 800; letter-spacing: 1.4px; color: #9fc6bb; text-transform: uppercase; }
+  .chip .value { font-size: 21px; font-weight: 850; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .chip .value small { font-size: 13px; color: #9fc6bb; font-weight: 700; }
+  #hud-key.held { border-color: #ffc94d; background: rgba(255, 201, 77, 0.16); }
+  #hud-key.held .value { color: #ffc94d; }
+  #oil-chip { min-width: 138px; }
+  .bar {
+    height: 10px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    overflow: hidden;
+    margin-top: 4px;
+  }
+  .bar > div { height: 100%; border-radius: 6px; transition: width 0.15s linear; }
+  #oil-fill { background: linear-gradient(90deg, #e08a1e, #ffc94d); width: 100%; }
+  #oil-fill.low { background: linear-gradient(90deg, #c0392b, #ff7a6b); }
+  #stamina-fill { background: linear-gradient(90deg, #3fae8a, #7fe3c3); width: 100%; }
+  .hud-buttons { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+  .icon-btn {
+    width: 40px; height: 40px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.07);
+    color: #eef6f2;
+    font-size: 17px;
+    cursor: pointer;
+  }
+  .icon-btn:hover { background: rgba(255, 255, 255, 0.16); }
+
+  #objective-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 14px;
+    background: rgba(4, 16, 20, 0.92);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 16px;
+    font-weight: 750;
+  }
+  #objective-bar .dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: #ffc94d;
+    box-shadow: 0 0 10px #ffc94d;
+    flex: none;
+  }
+  #objective-text { color: #ffe9a8; }
+  #objective-hint { margin-left: auto; font-size: 12.5px; font-weight: 600; color: #8fb3a9; }
+
+  /* ---------- Stage ---------- */
+  #stage { position: relative; flex: 1; min-height: 0; }
+  #game-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #minimap-wrap {
+    position: absolute;
+    top: 12px; right: 12px;
+    width: 176px; height: 176px;
+    border: 2px solid rgba(127, 227, 195, 0.45);
+    border-radius: 12px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+    overflow: hidden;
+    pointer-events: none;
+  }
+  #minimap { width: 100%; height: 100%; display: block; }
+
+  /* ---------- Touch controls ---------- */
+  #touch-controls { display: none; }
+  body.touch #touch-controls { display: block; }
+  #joystick {
+    position: absolute;
+    left: 22px; bottom: 26px;
+    width: 124px; height: 124px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.07);
+    border: 2px solid rgba(255, 255, 255, 0.25);
+    touch-action: none;
+  }
+  #joystick-knob {
+    position: absolute;
+    left: 50%; top: 50%;
+    width: 54px; height: 54px;
+    border-radius: 50%;
+    background: rgba(255, 233, 168, 0.85);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+  .touch-btn {
+    position: absolute;
+    right: 24px;
+    width: 74px; height: 74px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    background: rgba(255, 201, 77, 0.22);
+    color: #ffe9a8;
+    font-size: 14px; font-weight: 850;
+    touch-action: none;
+  }
+  #touch-dash { bottom: 26px; }
+  #touch-pulse { bottom: 114px; right: 104px; background: rgba(127, 227, 195, 0.2); color: #bff3df; }
+
+  /* ---------- Overlay screens ---------- */
+  .screen {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: radial-gradient(ellipse at center, rgba(4, 18, 22, 0.42), rgba(2, 8, 12, 0.78));
+    z-index: 5;
+  }
+  .screen.hidden { display: none; }
+  .panel {
+    max-width: 640px;
+    width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    background: linear-gradient(165deg, rgba(13, 42, 52, 0.96), rgba(7, 24, 32, 0.97));
+    border: 2px solid rgba(127, 227, 195, 0.4);
+    border-radius: 20px;
+    padding: 26px 34px 24px;
+    text-align: center;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+  }
+  .panel h1 {
+    font-size: 52px;
+    font-weight: 950;
+    letter-spacing: 0.5px;
+    line-height: 1.02;
+    color: #ffe9a8;
+    text-shadow: 0 0 34px rgba(255, 180, 60, 0.45), 0 3px 0 rgba(0, 0, 0, 0.4);
+  }
+  .panel h2 { font-size: 36px; font-weight: 920; color: #ffe9a8; }
+  .panel .tagline { margin-top: 8px; font-size: 16.5px; line-height: 1.45; color: #c9e4da; }
+  .lantern-mark { font-size: 34px; line-height: 1; filter: drop-shadow(0 0 14px rgba(255, 190, 80, 0.9)); }
+  .difficulty-row { display: flex; gap: 10px; justify-content: center; margin: 18px 0 4px; }
+  .difficulty-btn {
+    flex: 1;
+    padding: 10px 8px;
+    border-radius: 12px;
+    border: 2px solid rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.05);
+    color: #d9efe6;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .difficulty-btn .d-name { display: block; font-size: 17px; font-weight: 880; }
+  .difficulty-btn .d-blurb { display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.35; color: #9fc6bb; }
+  .difficulty-btn.selected { border-color: #ffc94d; background: rgba(255, 201, 77, 0.14); }
+  .difficulty-btn.selected .d-name { color: #ffc94d; }
+  .big-btn {
+    margin-top: 16px;
+    padding: 14px 44px;
+    font-size: 21px;
+    font-weight: 900;
+    font-family: inherit;
+    color: #2a1a02;
+    background: linear-gradient(180deg, #ffd98a, #f0a832);
+    border: none;
+    border-radius: 14px;
+    cursor: pointer;
+    box-shadow: 0 8px 26px rgba(240, 168, 50, 0.4);
+  }
+  .big-btn:hover { filter: brightness(1.07); }
+  .ghost-btn {
+    margin-top: 16px;
+    margin-left: 8px;
+    padding: 13px 26px;
+    font-size: 16px;
+    font-weight: 800;
+    font-family: inherit;
+    color: #c9e4da;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1.5px solid rgba(255, 255, 255, 0.25);
+    border-radius: 14px;
+    cursor: pointer;
+  }
+  .howto {
+    margin-top: 18px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px 22px;
+    text-align: left;
+    font-size: 14px;
+    color: #c9e4da;
+  }
+  .howto b { color: #ffe9a8; font-weight: 850; }
+  .stats-grid {
+    margin: 18px auto 2px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    max-width: 500px;
+  }
+  .stat-box {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    border-radius: 12px;
+    padding: 9px 6px;
+  }
+  .stat-box .label { font-size: 10.5px; font-weight: 800; letter-spacing: 1.3px; color: #9fc6bb; text-transform: uppercase; }
+  .stat-box .value { font-size: 24px; font-weight: 880; font-variant-numeric: tabular-nums; }
+  .bonus-line { margin-top: 12px; font-size: 14.5px; color: #bff3df; line-height: 1.55; }
+  .new-best { color: #ffc94d; font-weight: 900; }
+
+  @media (max-width: 900px) {
+    .brand { display: none; }
+    .chip { min-width: 60px; padding: 3px 8px 4px; }
+    .chip .value { font-size: 17px; }
+    #oil-chip { min-width: 104px; }
+    #objective-hint { display: none; }
+    #minimap-wrap { width: 124px; height: 124px; }
+    .panel h1 { font-size: 38px; }
+    .howto { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+  <header id="hud">
+    <div class="brand">
+      <div class="name">Lantern Labyrinth</div>
+      <div class="sub">Sunken Archive</div>
+    </div>
+    <div class="chip"><div class="label">Level</div><div class="value" id="hud-level">1</div></div>
+    <div class="chip"><div class="label">Time</div><div class="value" id="hud-time">0:00.0</div></div>
+    <div class="chip"><div class="label">Steps</div><div class="value" id="hud-steps">0</div></div>
+    <div class="chip"><div class="label">Gems</div><div class="value" id="hud-gems">0<small>/0</small></div></div>
+    <div class="chip" id="hud-key"><div class="label">Brass Key</div><div class="value" id="hud-key-value">—</div></div>
+    <div class="chip" id="oil-chip">
+      <div class="label">Lantern Oil <span id="hud-oil-pct">100%</span></div>
+      <div class="bar"><div id="oil-fill"></div></div>
+      <div class="bar" style="height:6px;margin-top:3px"><div id="stamina-fill"></div></div>
+    </div>
+    <div class="chip"><div class="label">Pulse (E)</div><div class="value" id="hud-pulses">3</div></div>
+    <div class="chip"><div class="label">Score</div><div class="value" id="hud-score">0</div></div>
+    <div class="chip"><div class="label">Best</div><div class="value" id="hud-best">—</div></div>
+    <div class="hud-buttons">
+      <button class="icon-btn" id="btn-mute" title="Mute (M)" aria-label="Mute">&#128266;</button>
+      <button class="icon-btn" id="btn-pause" title="Pause (P)" aria-label="Pause">&#10073;&#10073;</button>
+    </div>
+  </header>
+
+  <div id="objective-bar">
+    <span class="dot"></span>
+    <span id="objective-text">Find the brass key</span>
+    <span id="objective-hint">WASD / arrows move &middot; Shift dash &middot; click to walk there &middot; E reveal pulse &middot; P pause &middot; M mute</span>
+  </div>
+
+  <main id="stage">
+    <canvas id="game-canvas"></canvas>
+    <div id="minimap-wrap"><canvas id="minimap" width="352" height="352"></canvas></div>
+
+    <div id="touch-controls">
+      <div id="joystick"><div id="joystick-knob"></div></div>
+      <button class="touch-btn" id="touch-pulse">PULSE</button>
+      <button class="touch-btn" id="touch-dash">DASH</button>
+    </div>
+
+    <section class="screen" id="title-screen">
+      <div class="panel">
+        <div class="lantern-mark">&#127982;</div>
+        <h1>Lantern Labyrinth</h1>
+        <p class="tagline">You are the lantern keeper of a sunken, shifting archive.
+          Find the <b style="color:#ffc94d">brass key</b>, gather memory gems, keep your
+          lantern fed with oil, dodge the patrolling sentries — and escape through the
+          glowing <b style="color:#ffc94d">EXIT gate</b> before the dark closes in.</p>
+        <div class="difficulty-row" id="difficulty-row"></div>
+        <button class="big-btn" id="btn-start">Light the Lantern</button>
+        <div class="howto">
+          <div><b>Move</b> — WASD / arrows / joystick</div>
+          <div><b>Dash</b> — hold Shift or Space (stamina)</div>
+          <div><b>Click</b> a corridor to walk there</div>
+          <div><b>E</b> — reveal pulse: wider light + key/exit ping</div>
+          <div><b>Oil</b> drains as you walk — grab flasks</div>
+          <div><b>Sentries</b> cost +10s if they catch you</div>
+          <div><b>Portals</b> (level 2+) bend your route</div>
+          <div><b>P</b> pause &middot; <b>M</b> mute &middot; <b>R</b> restart level</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen hidden" id="pause-screen">
+      <div class="panel">
+        <h2>Paused</h2>
+        <p class="tagline">The lantern waits, patient as stone.</p>
+        <button class="big-btn" id="btn-resume">Resume</button>
+        <button class="ghost-btn" id="btn-restart">Restart Level</button>
+        <button class="ghost-btn" id="btn-quit">Title</button>
+      </div>
+    </section>
+
+    <section class="screen hidden" id="clear-screen">
+      <div class="panel">
+        <div class="lantern-mark">&#127982;</div>
+        <h2 id="clear-title">Level 1 Escaped!</h2>
+        <p class="tagline" id="clear-tagline">The gate sighs shut behind you.</p>
+        <div class="stats-grid">
+          <div class="stat-box"><div class="label">Time</div><div class="value" id="clear-time">0:00</div></div>
+          <div class="stat-box"><div class="label">Steps</div><div class="value" id="clear-steps">0</div></div>
+          <div class="stat-box"><div class="label">Gems</div><div class="value" id="clear-gems">0/0</div></div>
+          <div class="stat-box"><div class="label">Oil Left</div><div class="value" id="clear-oil">0%</div></div>
+          <div class="stat-box"><div class="label">Level Score</div><div class="value" id="clear-score">0</div></div>
+          <div class="stat-box"><div class="label">Total Score</div><div class="value" id="clear-total">0</div></div>
+        </div>
+        <p class="bonus-line" id="clear-bonus"></p>
+        <button class="big-btn" id="btn-next">Next Level</button>
+        <button class="ghost-btn" id="btn-clear-title">Title</button>
+      </div>
+    </section>
+
+    <section class="screen hidden" id="over-screen">
+      <div class="panel">
+        <h2>The Lantern Went Out</h2>
+        <p class="tagline">Darkness folds over the stacks. The archive keeps its secrets —
+          this time. Refill your oil and try the level again.</p>
+        <div class="stats-grid">
+          <div class="stat-box"><div class="label">Level</div><div class="value" id="over-level">1</div></div>
+          <div class="stat-box"><div class="label">Time</div><div class="value" id="over-time">0:00</div></div>
+          <div class="stat-box"><div class="label">Score</div><div class="value" id="over-score">0</div></div>
+        </div>
+        <button class="big-btn" id="btn-retry">Relight &amp; Retry</button>
+        <button class="ghost-btn" id="btn-over-title">Title</button>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
